@@ -114,6 +114,8 @@
     <button class="tabbtn masteronly-tab" data-go="forn" style="display:none">Fornecedores</button>
     <button class="tabbtn masteronly-tab" data-go="carb" style="display:none">CECarbon</button>
     <button class="tabbtn" data-go="dist">Distâncias (frete)</button>
+    <button class="tabbtn" data-go="logrev">Logística Reversa</button>
+    <button class="tabbtn" data-go="agreg">Agregado Reciclado</button>
   </div>
   <div id="paneIndicadores" class="tabpane" data-tab="painel">
   <div class="filters">
@@ -292,6 +294,16 @@
     <p style="font-size:12.5px;color:var(--slate);margin:-4px 0 12px">Cadastre o <b>endereço da obra</b> em Características das obras. Aqui, escolha a obra e anexe a planilha (igual à exportação do Mega). A plataforma lê a coluna <b>AGN_ST_LOGRADOURO</b> (com bairro, município, UF e CEP), geocodifica cada fornecedor e mede a <b>distância de carro</b> até a obra, para você usar no frete do CECarbon. Usa OpenStreetMap (grátis); endereços geocodificados ficam em cache. Confira sempre e ajuste manualmente os que não forem localizados.</p>
     <div id="distWrap"></div>
   </div>
+  <div class="panel tabpane" data-tab="logrev" style="margin-top:16px" id="secLogRev">
+    <h3><span class="ttl">Logística Reversa</span></h3>
+    <p style="font-size:12.5px;color:var(--slate);margin:-4px 0 12px">Acompanhamento por obra e período dos resíduos de logística reversa, cada um na sua unidade (Blocos m³, Embalagens de ensacados m³, Latas kg, Balde plástico unid). Grandezas de unidades diferentes não são somadas entre si.</p>
+    <div id="logrevWrap"></div>
+  </div>
+  <div class="panel tabpane" data-tab="agreg" style="margin-top:16px" id="secAgreg">
+    <h3><span class="ttl">Agregado Reciclado</span></h3>
+    <p style="font-size:12.5px;color:var(--slate);margin:-4px 0 12px">Acompanhamento por obra e período do uso de agregados reciclados: volume (m³), custo e a <b>economia financeira</b> frente ao agregado natural (Economia = Custo estimado natural − Custo do reciclado).</p>
+    <div id="agregWrap"></div>
+  </div>
   <div class="foot" id="foot"></div>
   </div>
 
@@ -333,7 +345,9 @@ if(SEM_DADOS){const b=document.createElement('div');b.style.cssText='background:
 let ATTRS={};
 try{ const base=(window.CARACTERISTICAS&&typeof window.CARACTERISTICAS==='object')?window.CARACTERISTICAS:{}; const loc=JSON.parse(localStorage.getItem('obra_attrs')||'{}'); ATTRS=Object.assign({},JSON.parse(JSON.stringify(base)),loc);}catch(e){ATTRS={};}
 let MASTER_ON=false;
-let CONFIG={}; let JUST={}; let USUARIOS={}; let SESSION=null; let FORNST={}; let CARB={}; let GEOCACHE={};
+let CONFIG={}; let JUST={}; let USUARIOS={}; let SESSION=null; let FORNST={}; let CARB={}; let GEOCACHE={}; let LOGREV=[]; let AGREG=[];
+const LOGREV_TIPOS=[{t:'Blocos',u:'m³'},{t:'Embalagens de ensacados',u:'m³'},{t:'Latas',u:'kg'},{t:'Balde plástico',u:'unid'}];
+const AGREG_TIPOS=['Areia reciclada','BGS reciclado','Bica corrida reciclada','Brita reciclada','Capa de asfalto','Fresa asfalto','Rachão reciclado'];
 try{ if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; }catch(e){}
 const CARB_ETAPAS=["Serviços Preliminares","Fundações","Estrutura","Vedações","Revestimentos (Interno e Externo)","Esquadrias e Vidros","Pintura (Interna e Externa)","Cobertura","Pavimentação e Infraestrutura","Instalações Prediais","Consumo de Energia Elétrica","Consumo de Combustíveis - Geral","Fretes - Geral (Upstream)","Transporte de Resíduos (Downstream)"]; const PAPEIS={master:'Master',eng:'Engenheiro',visualizador:'Visualizador',adm:'Administrativo',est:'Estagiário',analista_q:'Analista de Qualidade',gerente_q:'Gerente de Qualidade',coord_q:'Coordenador de Qualidade',gestor_ma:'Gestor de Meio Ambiente',consultor:'Consultor Técnico de Obra',dir_obra:'Diretor de Construção',dir_eng:'Diretor de Engenharia'};
 function ehMaster(pp){ return pp==='master'||pp==='gerente_q'||pp==='coord_q'||pp==='gestor_ma'||pp==='analista_q'; }
@@ -652,6 +666,14 @@ document.getElementById('masterBtn').onclick=async ()=>{
     window._db.collection('painel').doc('geocache').onSnapshot(snap=>{
       if(snap.exists&&snap.data().dados) GEOCACHE=snap.data().dados;
     },err=>console.warn('firestore geocache',err));
+    window._db.collection('painel').doc('logistica_reversa').onSnapshot(snap=>{
+      const w=document.getElementById('logrevWrap'); if(w&&w.contains(document.activeElement))return;
+      LOGREV=(snap.exists&&snap.data().dados)?snap.data().dados:[]; if(window.__tab==='logrev'&&typeof renderLogRev==='function')renderLogRev();
+    },err=>console.warn('firestore logrev',err));
+    window._db.collection('painel').doc('agregado_reciclado').onSnapshot(snap=>{
+      const w=document.getElementById('agregWrap'); if(w&&w.contains(document.activeElement))return;
+      AGREG=(snap.exists&&snap.data().dados)?snap.data().dados:[]; if(window.__tab==='agreg'&&typeof renderAgreg==='function')renderAgreg();
+    },err=>console.warn('firestore agreg',err));
     window._db.collection('painel').doc('config').onSnapshot(snap=>{
       if(snap.exists&&snap.data().dados){ CONFIG=snap.data().dados; renderFixos(); }
     },err=>console.warn('firestore config',err));
@@ -1334,7 +1356,121 @@ function renderConcordancia(){
     const L=[['Obra','Transportador','CTR','Retirada','Baixa','Transito_min']].concat(rows.map(r=>[r.obra,r.transp,r.numero,r.retirada,r.baixa,String(Math.round(r.min*10)/10).replace('.',',')]));
     const csv='﻿'+L.map(l=>l.map(esc).join(';')).join('\r\n'); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); a.download='concordancia_horarios.csv'; a.click(); URL.revokeObjectURL(a.href); };
 }
-function showTab(name){ window.__tab=name; document.querySelectorAll('.tabpane').forEach(el=>{ el.style.display=(el.dataset.tab===name)?'':'none'; }); document.querySelectorAll('.tabbtn').forEach(b=>b.classList.toggle('active', b.dataset.go===name)); if(name==='painel'){ render(); renderCmp(); } else if(name==='just'){ renderJust(); } else if(name==='carac'){ if(MASTER_ON){ renderCarac(); if(typeof renderObras==='function')renderObras(); if(typeof renderCreds==='function')renderCreds(); } } else if(name==='prog'){ if(MASTER_ON)renderProgMatrix(); } else if(name==='users'){ if(MASTER_ON)renderAcessos(); } else if(name==='qual'){ if(MASTER_ON){ renderQualidade(); renderConcordancia(); } } else if(name==='valid'){ if(MASTER_ON)renderValidade(); } else if(name==='forn'){ if(MASTER_ON)renderFornecedores(); } else if(name==='carb'){ if(MASTER_ON)renderCarbono(); } else if(name==='dist'){ renderDistancias(); } }
+/* ===== Logística Reversa & Agregado Reciclado ===== */
+function _lrNum(n){ return (Number(n)||0).toLocaleString('pt-BR',{maximumFractionDigits:2}); }
+function _lrBRL(n){ return (Number(n)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}); }
+function _lrFiltros(pref,w,scope){
+  const selObra=w.__obra||'__all', de=w.__de||'', ate=w.__ate||'';
+  let h='<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px">';
+  h+='<span style="font-size:12px;color:var(--slate)">Obra</span><select id="'+pref+'Obra" class="selmini" style="min-width:170px"><option value="__all">Todas as obras</option>'+scope.map(o=>'<option value="'+escAttr(o)+'"'+(o===selObra?' selected':'')+'>'+escAttr(o)+'</option>').join('')+'</select>';
+  h+='<span style="font-size:12px;color:var(--slate)">De</span><input type="month" id="'+pref+'De" value="'+escAttr(de)+'">';
+  h+='<span style="font-size:12px;color:var(--slate)">Até</span><input type="month" id="'+pref+'Ate" value="'+escAttr(ate)+'">';
+  if(de||ate)h+='<button id="'+pref+'Clear" class="btn sm" style="background:#fff;color:var(--orange);border:1px solid var(--cream-bd)">limpar datas</button>';
+  h+='</div>'; return h;
+}
+function _lrWireFiltros(pref,w,render){
+  document.getElementById(pref+'Obra').onchange=e=>{w.__obra=e.target.value;render();};
+  document.getElementById(pref+'De').onchange=e=>{w.__de=e.target.value;render();};
+  document.getElementById(pref+'Ate').onchange=e=>{w.__ate=e.target.value;render();};
+  const c=document.getElementById(pref+'Clear'); if(c)c.onclick=()=>{w.__de='';w.__ate='';render();};
+}
+function _lrFilter(arr,w,scope){
+  const selObra=w.__obra||'__all'; const de=w.__de||'', ate=w.__ate||'';
+  const deN=de?parseInt(de.replace('-',''),10):0, ateN=ate?parseInt(ate.replace('-',''),10):999999;
+  const ym=r=>(+r.ano||0)*100+(+r.mes||0);
+  return arr.filter(r=>scope.indexOf(r.obra)>=0 && (selObra==='__all'||r.obra===selObra) && ym(r)>=deN && ym(r)<=ateN);
+}
+let _lrCharts=[];
+function renderLogRev(){
+  const w=document.getElementById('logrevWrap'); if(!w)return;
+  _lrCharts.forEach(c=>{try{c.destroy()}catch(e){}}); _lrCharts=[];
+  const scope=(typeof obrasDoUsuario==='function'?obrasDoUsuario():OBRAS.slice()); const canEdit=!!(window._db&&podeSalvarNuvem());
+  const selObra=w.__obra||'__all';
+  let h=_lrFiltros('lr',w,scope);
+  const rows=_lrFilter(LOGREV,w,scope);
+  h+='<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">';
+  LOGREV_TIPOS.forEach(ti=>{ const tot=rows.filter(r=>r.tipo===ti.t).reduce((s,r)=>s+(+r.valor||0),0);
+    h+='<div style="border:1px solid var(--line);border-radius:10px;padding:12px 16px;min-width:150px"><div style="font-size:11px;color:var(--slate);text-transform:uppercase">'+ti.t+'</div><div style="font-size:20px;font-weight:600">'+_lrNum(tot)+' <span style="font-size:12px;color:var(--slate)">'+ti.u+'</span></div></div>'; });
+  h+='</div>';
+  h+='<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span style="font-size:12px;color:var(--slate)">Gráfico do resíduo</span><select id="lrChartTipo" class="selmini">'+LOGREV_TIPOS.map((ti,i)=>'<option value="'+i+'">'+ti.t+' ('+ti.u+')</option>').join('')+'</select></div>';
+  h+='<div style="height:300px;margin-bottom:16px"><canvas id="lrChart"></canvas></div>';
+  if(canEdit){
+    h+='<div style="border-top:1px solid var(--line);padding-top:14px"><h3 style="font-size:14px;margin:0 0 10px">Novo lançamento</h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">';
+    h+='<select id="lrNObra" class="selmini" style="min-width:160px">'+OBRAS.map(o=>'<option value="'+escAttr(o)+'">'+escAttr(o)+'</option>').join('')+'</select>';
+    h+='<input type="month" id="lrNMes"><select id="lrNTipo" class="selmini">'+LOGREV_TIPOS.map((ti,i)=>'<option value="'+i+'">'+ti.t+' ('+ti.u+')</option>').join('')+'</select>';
+    h+='<input type="number" id="lrNVal" step="0.01" placeholder="valor" style="width:120px;padding:7px 9px;border:1px solid var(--line);border-radius:7px">';
+    h+='<button id="lrAdd" class="btn sm">+ Adicionar</button><span id="lrMsg" style="font-size:12px;color:var(--slate)"></span></div></div>';
+  }
+  h+='<div style="margin-top:14px;max-height:360px;overflow:auto"><table style="border-collapse:collapse;width:100%;font-size:12.5px"><thead><tr style="color:var(--slate)"><th style="text-align:left;padding:6px">Obra</th><th style="padding:6px">Mês/Ano</th><th style="text-align:left;padding:6px">Resíduo</th><th style="padding:6px">Valor</th>'+(canEdit?'<th></th>':'')+'</tr></thead><tbody>';
+  const unidDe=t=>{const o=LOGREV_TIPOS.find(x=>x.t===t);return o?o.u:'';};
+  const ym=r=>(+r.ano||0)*100+(+r.mes||0);
+  rows.map(r=>({r:r,idx:LOGREV.indexOf(r)})).sort((a,b)=>ym(b.r)-ym(a.r)||a.r.obra.localeCompare(b.r.obra)).forEach(o=>{ const r=o.r;
+    h+='<tr style="border-top:1px solid var(--line)"><td style="padding:5px 6px;font-weight:600">'+escAttr(r.obra)+'</td><td style="padding:5px 6px;text-align:center">'+String(r.mes).padStart(2,'0')+'/'+r.ano+'</td><td style="padding:5px 6px">'+escAttr(r.tipo)+'</td><td style="padding:5px 6px;text-align:right">'+_lrNum(+r.valor||0)+' '+unidDe(r.tipo)+'</td>'+(canEdit?'<td style="padding:5px 6px;text-align:right"><button class="btn sm lrRm" data-i="'+o.idx+'" style="background:#fff;color:var(--red);border:1px solid var(--line)">remover</button></td>':'')+'</tr>'; });
+  if(!rows.length)h+='<tr><td colspan="5" style="padding:10px;color:var(--slate);font-size:12px">Nenhum lançamento no filtro atual.</td></tr>';
+  h+='</tbody></table></div>';
+  w.innerHTML=h;
+  _lrWireFiltros('lr',w,renderLogRev);
+  const drawChart=()=>{ const ti=LOGREV_TIPOS[+document.getElementById('lrChartTipo').value]; const rr=rows.filter(r=>r.tipo===ti.t); let labels,data;
+    if(selObra==='__all'){ const by={}; rr.forEach(r=>{by[r.obra]=(by[r.obra]||0)+(+r.valor||0);}); const ent=Object.entries(by).sort((a,b)=>b[1]-a[1]); labels=ent.map(e=>e[0]); data=ent.map(e=>e[1]); }
+    else { const by={}; rr.forEach(r=>{const k=r.ano+'-'+String(r.mes).padStart(2,'0');by[k]=(by[k]||0)+(+r.valor||0);}); const ent=Object.entries(by).sort((a,b)=>a[0].localeCompare(b[0])); labels=ent.map(e=>e[0]); data=ent.map(e=>e[1]); }
+    const ctx=document.getElementById('lrChart'); _lrCharts.forEach(c=>{try{c.destroy()}catch(e){}}); _lrCharts=[];
+    if(ctx&&window.Chart)_lrCharts.push(new Chart(ctx,{type:'bar',data:{labels:labels,datasets:[{label:ti.t+' ('+ti.u+')',data:data,backgroundColor:'#E8792B'}]},options:{maintainAspectRatio:false,plugins:{legend:{display:false},title:{display:true,text:ti.t+' — '+(selObra==='__all'?'por obra':'por mês')+' ('+ti.u+')'}},scales:{y:{beginAtZero:true}}}})); };
+  document.getElementById('lrChartTipo').onchange=drawChart; drawChart();
+  if(canEdit){
+    document.getElementById('lrAdd').onclick=()=>{ const obra=document.getElementById('lrNObra').value, mesv=document.getElementById('lrNMes').value, ti=LOGREV_TIPOS[+document.getElementById('lrNTipo').value], val=parseFloat(document.getElementById('lrNVal').value);
+      if(!obra||!mesv||isNaN(val)){ alert('Preencha obra, mês e valor.'); return; }
+      const p=mesv.split('-'); LOGREV.push({obra:obra,ano:+p[0],mes:+p[1],tipo:ti.t,valor:val}); _lrSaveDoc('logistica_reversa',LOGREV,renderLogRev,'lrMsg'); };
+    w.querySelectorAll('.lrRm').forEach(b=>b.onclick=()=>{ if(!confirm('Remover este lançamento?'))return; LOGREV.splice(+b.dataset.i,1); _lrSaveDoc('logistica_reversa',LOGREV,renderLogRev,'lrMsg'); });
+  }
+}
+function _lrSaveDoc(doc,arr,render,msgId){ if(!(window._db&&podeSalvarNuvem())){alert('Entre como Master para salvar.');return;} window._db.collection('painel').doc(doc).set({dados:arr,atualizado:Date.now()}).then(()=>{ const m=document.getElementById(msgId); if(m){m.textContent='✓ Salvo.';setTimeout(()=>{m.textContent='';},2500);} render(); }).catch(e=>alert('Erro: '+e.message)); }
+let _agCharts=[];
+function renderAgreg(){
+  const w=document.getElementById('agregWrap'); if(!w)return;
+  _agCharts.forEach(c=>{try{c.destroy()}catch(e){}}); _agCharts=[];
+  const scope=(typeof obrasDoUsuario==='function'?obrasDoUsuario():OBRAS.slice()); const canEdit=!!(window._db&&podeSalvarNuvem());
+  let h=_lrFiltros('ag',w,scope);
+  const rows=_lrFilter(AGREG,w,scope);
+  const sum=f=>rows.reduce((s,r)=>s+(+r[f]||0),0);
+  const vol=sum('volume'), ct=sum('custoTotal'), cn=sum('custoNatural'); const econ=cn-ct; const econPct=cn>0?(econ/cn*100):0;
+  const corE=econ>=0?'#217a45':'#B23A2E';
+  h+='<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px">';
+  h+='<div style="border:1px solid var(--line);border-radius:10px;padding:12px 16px"><div style="font-size:11px;color:var(--slate);text-transform:uppercase">Volume reciclado</div><div style="font-size:20px;font-weight:600">'+_lrNum(vol)+' <span style="font-size:12px;color:var(--slate)">m³</span></div></div>';
+  h+='<div style="border:1px solid var(--line);border-radius:10px;padding:12px 16px"><div style="font-size:11px;color:var(--slate);text-transform:uppercase">Custo reciclado</div><div style="font-size:20px;font-weight:600">'+_lrBRL(ct)+'</div></div>';
+  h+='<div style="border:1px solid var(--line);border-radius:10px;padding:12px 16px"><div style="font-size:11px;color:var(--slate);text-transform:uppercase">Custo estimado natural</div><div style="font-size:20px;font-weight:600">'+_lrBRL(cn)+'</div></div>';
+  h+='<div style="border:1px solid var(--line);border-radius:10px;padding:12px 16px;background:#F3FAF5"><div style="font-size:11px;color:var(--slate);text-transform:uppercase">Economia</div><div style="font-size:20px;font-weight:600;color:'+corE+'">'+_lrBRL(econ)+' <span style="font-size:12px">('+econPct.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%)</span></div></div>';
+  h+='</div>';
+  h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px"><div style="height:320px"><canvas id="agChVol"></canvas></div><div style="height:320px"><canvas id="agChEcon"></canvas></div></div>';
+  if(canEdit){
+    h+='<div style="border-top:1px solid var(--line);padding-top:14px"><h3 style="font-size:14px;margin:0 0 10px">Novo lançamento</h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">';
+    h+='<select id="agNObra" class="selmini" style="min-width:150px">'+OBRAS.map(o=>'<option value="'+escAttr(o)+'">'+escAttr(o)+'</option>').join('')+'</select>';
+    h+='<input type="month" id="agNMes"><select id="agNTipo" class="selmini">'+AGREG_TIPOS.map((t,i)=>'<option value="'+i+'">'+escAttr(t)+'</option>').join('')+'</select>';
+    h+='<input type="number" id="agNVol" step="0.01" placeholder="Volume m³" style="width:110px;padding:7px 9px;border:1px solid var(--line);border-radius:7px">';
+    h+='<input type="number" id="agNCt" step="0.01" placeholder="Custo total R$" style="width:130px;padding:7px 9px;border:1px solid var(--line);border-radius:7px">';
+    h+='<input type="number" id="agNCn" step="0.01" placeholder="Custo natural R$" style="width:140px;padding:7px 9px;border:1px solid var(--line);border-radius:7px">';
+    h+='<button id="agAdd" class="btn sm">+ Adicionar</button><span id="agMsg" style="font-size:12px;color:var(--slate)"></span></div></div>';
+  }
+  h+='<div style="margin-top:14px;max-height:360px;overflow:auto"><table style="border-collapse:collapse;width:100%;font-size:12.5px"><thead><tr style="color:var(--slate)"><th style="text-align:left;padding:6px">Obra</th><th style="padding:6px">Mês/Ano</th><th style="text-align:left;padding:6px">Agregado</th><th style="padding:6px">Volume (m³)</th><th style="padding:6px">Custo (R$)</th><th style="padding:6px">Natural (R$)</th><th style="padding:6px">Economia (R$)</th>'+(canEdit?'<th></th>':'')+'</tr></thead><tbody>';
+  const ym=r=>(+r.ano||0)*100+(+r.mes||0);
+  rows.map(r=>({r:r,idx:AGREG.indexOf(r)})).sort((a,b)=>ym(b.r)-ym(a.r)||a.r.obra.localeCompare(b.r.obra)).forEach(o=>{ const r=o.r; const e=(+r.custoNatural||0)-(+r.custoTotal||0);
+    h+='<tr style="border-top:1px solid var(--line)"><td style="padding:5px 6px;font-weight:600">'+escAttr(r.obra)+'</td><td style="padding:5px 6px;text-align:center">'+String(r.mes).padStart(2,'0')+'/'+r.ano+'</td><td style="padding:5px 6px">'+escAttr(r.tipo)+'</td><td style="padding:5px 6px;text-align:right">'+_lrNum(+r.volume||0)+'</td><td style="padding:5px 6px;text-align:right">'+_lrBRL(+r.custoTotal||0)+'</td><td style="padding:5px 6px;text-align:right">'+_lrBRL(+r.custoNatural||0)+'</td><td style="padding:5px 6px;text-align:right;font-weight:600;color:'+(e>=0?'#217a45':'#B23A2E')+'">'+_lrBRL(e)+'</td>'+(canEdit?'<td style="padding:5px 6px;text-align:right"><button class="btn sm agRm" data-i="'+o.idx+'" style="background:#fff;color:var(--red);border:1px solid var(--line)">remover</button></td>':'')+'</tr>'; });
+  if(!rows.length)h+='<tr><td colspan="8" style="padding:10px;color:var(--slate);font-size:12px">Nenhum lançamento no filtro atual.</td></tr>';
+  h+='</tbody></table></div>';
+  w.innerHTML=h;
+  _lrWireFiltros('ag',w,renderAgreg);
+  const byTipoVol=AGREG_TIPOS.map(t=>rows.filter(r=>r.tipo===t).reduce((s,r)=>s+(+r.volume||0),0));
+  const byTipoEcon=AGREG_TIPOS.map(t=>rows.filter(r=>r.tipo===t).reduce((s,r)=>s+((+r.custoNatural||0)-(+r.custoTotal||0)),0));
+  const cv=document.getElementById('agChVol'), ce=document.getElementById('agChEcon');
+  if(cv&&window.Chart)_agCharts.push(new Chart(cv,{type:'bar',data:{labels:AGREG_TIPOS,datasets:[{label:'Volume (m³)',data:byTipoVol,backgroundColor:'#E8792B'}]},options:{maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{display:false},title:{display:true,text:'Volume por tipo (m³)'}},scales:{x:{beginAtZero:true},y:{ticks:{font:{size:10}}}}}}));
+  if(ce&&window.Chart)_agCharts.push(new Chart(ce,{type:'bar',data:{labels:AGREG_TIPOS,datasets:[{label:'Economia (R$)',data:byTipoEcon,backgroundColor:'#3C9A5A'}]},options:{maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{display:false},title:{display:true,text:'Economia por tipo (R$)'}},scales:{x:{beginAtZero:true},y:{ticks:{font:{size:10}}}}}}));
+  if(canEdit){
+    document.getElementById('agAdd').onclick=()=>{ const obra=document.getElementById('agNObra').value, mesv=document.getElementById('agNMes').value, t=AGREG_TIPOS[+document.getElementById('agNTipo').value], vo=parseFloat(document.getElementById('agNVol').value), c1=parseFloat(document.getElementById('agNCt').value), c2=parseFloat(document.getElementById('agNCn').value);
+      if(!obra||!mesv||isNaN(vo)){ alert('Preencha obra, mês e volume.'); return; }
+      const p=mesv.split('-'); AGREG.push({obra:obra,ano:+p[0],mes:+p[1],tipo:t,volume:vo,custoTotal:isNaN(c1)?0:c1,custoNatural:isNaN(c2)?0:c2}); _lrSaveDoc('agregado_reciclado',AGREG,renderAgreg,'agMsg'); };
+    w.querySelectorAll('.agRm').forEach(b=>b.onclick=()=>{ if(!confirm('Remover este lançamento?'))return; AGREG.splice(+b.dataset.i,1); _lrSaveDoc('agregado_reciclado',AGREG,renderAgreg,'agMsg'); });
+  }
+}
+function showTab(name){ window.__tab=name; document.querySelectorAll('.tabpane').forEach(el=>{ el.style.display=(el.dataset.tab===name)?'':'none'; }); document.querySelectorAll('.tabbtn').forEach(b=>b.classList.toggle('active', b.dataset.go===name)); if(name==='painel'){ render(); renderCmp(); } else if(name==='just'){ renderJust(); } else if(name==='carac'){ if(MASTER_ON){ renderCarac(); if(typeof renderObras==='function')renderObras(); if(typeof renderCreds==='function')renderCreds(); } } else if(name==='prog'){ if(MASTER_ON)renderProgMatrix(); } else if(name==='users'){ if(MASTER_ON)renderAcessos(); } else if(name==='qual'){ if(MASTER_ON){ renderQualidade(); renderConcordancia(); } } else if(name==='valid'){ if(MASTER_ON)renderValidade(); } else if(name==='forn'){ if(MASTER_ON)renderFornecedores(); } else if(name==='carb'){ if(MASTER_ON)renderCarbono(); } else if(name==='dist'){ renderDistancias(); } else if(name==='logrev'){ renderLogRev(); } else if(name==='agreg'){ renderAgreg(); } }
 document.querySelectorAll('.tabbtn').forEach(b=>b.onclick=()=>showTab(b.dataset.go));
 showTab('painel');
 // Botão "Atualizar dados": recalcula etapas e re-renderiza tudo (gráficos + pendências das abas)
