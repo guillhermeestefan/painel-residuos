@@ -40,7 +40,7 @@
   "ultimo_erro": ""
  },
  "Chanés I": {
-  "falhas_seguidas": 112,
+  "falhas_seguidas": 113,
   "ultimo_erro": "Módulo (Gerador/Obra) não encontrado (login inválido?)",
   "ultimo_sucesso": ""
  },
@@ -90,9 +90,9 @@
   "ultimo_erro": ""
  },
  "Liberdade": {
-  "ultimo_sucesso": "2026-12-15",
-  "falhas_seguidas": 1,
-  "ultimo_erro": "nao foi possivel exportar o relatorio"
+  "ultimo_sucesso": "2026-12-16",
+  "falhas_seguidas": 0,
+  "ultimo_erro": ""
  },
  "Miguel Calfat": {
   "ultimo_sucesso": "2026-12-16",
